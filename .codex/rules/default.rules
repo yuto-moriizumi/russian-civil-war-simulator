@@ -1,3 +1,0 @@
-prefix_rule(pattern=["curl"], decision="allow")
-prefix_rule(pattern=["gh", "pr"], decision="allow")
-prefix_rule(pattern=["git"], decision="allow")
