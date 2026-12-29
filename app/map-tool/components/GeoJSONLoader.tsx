@@ -35,6 +35,8 @@ export default function GeoJSONLoader({ onLoad }: GeoJSONLoaderProps) {
 
   // Auto-load on mount
   useEffect(() => {
+    // Reset the previous load error when a new load starts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     handleLoadCurrent();
   }, [handleLoadCurrent]);
 

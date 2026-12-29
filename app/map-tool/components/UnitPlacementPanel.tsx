@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useRef, useEffect } from "react";
+import { useId, useMemo, useState, useRef, useEffect } from "react";
 import { COUNTRY_METADATA, getAllCountryIds } from "../../data/countryMetadata";
 import { CountryId } from "../../types/game";
 import { UnitPlacementData } from "../../data/map/initialUnitPlacement";
@@ -61,6 +61,7 @@ export default function UnitPlacementPanel({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const comboBoxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const countryListId = useId();
 
   // New army group form
   const [newGroupName, setNewGroupName] = useState("");
@@ -156,6 +157,8 @@ export default function UnitPlacementPanel({
     const existing = armyGroups[selectedCountry] ?? [];
     if (newGroupName === "" || !existing.some((g) => g.name === newGroupName)) {
       // suggest a default name
+      // Preserve the existing form-reset behavior when the country changes.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setNewGroupName(
         existing.length === 0
           ? meta?.firstArmyGroupName ?? `${selectedCountry} Army`
@@ -180,6 +183,8 @@ export default function UnitPlacementPanel({
             ref={inputRef}
             type="text"
             role="combobox"
+            aria-expanded={isDropdownOpen}
+            aria-controls={countryListId}
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -192,7 +197,7 @@ export default function UnitPlacementPanel({
             className="w-full rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-sm text-white placeholder-gray-400 focus:border-blue-500 focus:outline-none"
           />
           {isDropdownOpen && (
-            <div className="absolute z-10 mt-1 max-h-52 w-full overflow-y-auto rounded border border-gray-600 bg-gray-800 shadow-lg">
+            <div id={countryListId} role="listbox" className="absolute z-10 mt-1 max-h-52 w-full overflow-y-auto rounded border border-gray-600 bg-gray-800 shadow-lg">
               {filteredCountries.length > 0 ? (
                 filteredCountries.map((c, idx) => (
                   <div

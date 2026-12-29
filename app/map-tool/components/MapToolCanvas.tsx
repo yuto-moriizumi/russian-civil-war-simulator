@@ -564,6 +564,8 @@ export default function MapToolCanvas({
                       }}
                     >
                       {flagUrl ? (
+                        // Dynamic flag URLs are displayed at their native small size.
+                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={flagUrl}
                           alt={owner}
