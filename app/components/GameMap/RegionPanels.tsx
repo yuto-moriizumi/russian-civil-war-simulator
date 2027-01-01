@@ -83,10 +83,6 @@ export function RegionInfoPanel() {
             {region.owner}
           </span>
         </div>
-        <div className="text-stone-400">
-          Country: {region.countryIso3}
-        </div>
-        
         {/* Show countries that consider this region as core */}
         {(() => {
           const coreCountries = getCountriesWithCoreRegion(selectedRegion);
@@ -147,35 +143,6 @@ export function RegionInfoPanel() {
           </div>
         </div>
         
-        <div className="text-stone-400 mt-2">
-          Divisions: {getDivisionsInRegion(divisions, selectedRegion).length}
-        </div>
-        {/* Show division combat stats */}
-        {getDivisionsInRegion(divisions, selectedRegion).length > 0 && (
-          <div className="mt-2 space-y-1 rounded bg-stone-800 p-2">
-            <div className="text-xs font-semibold text-stone-300 mb-1">Combat Stats:</div>
-            {getDivisionsInRegion(divisions, selectedRegion).map((div) => (
-              <div key={div.id} className="flex items-center justify-between text-xs">
-                <span className="text-stone-400 truncate max-w-[120px]" title={div.name}>
-                  {div.name.length > 15 ? div.name.substring(0, 15) + '...' : div.name}
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className="text-red-400" title="HP">❤ {div.hp}/{div.maxHp}</span>
-                  <span className="text-orange-400" title="Attack">⚔ {div.attack}</span>
-                  <span className="text-blue-400" title="Defence">🛡 {div.defence}</span>
-                </span>
-              </div>
-            ))}
-            <div className="border-t border-stone-700 pt-1 mt-1 flex justify-between text-xs font-semibold">
-              <span className="text-stone-300">Total:</span>
-              <span className="flex items-center gap-2">
-                <span className="text-red-400">❤ {getDivisionsInRegion(divisions, selectedRegion).reduce((sum, d) => sum + d.hp, 0)}</span>
-                <span className="text-orange-400">⚔ {getDivisionsInRegion(divisions, selectedRegion).reduce((sum, d) => sum + d.attack, 0)}</span>
-                <span className="text-blue-400">🛡 {Math.round(getDivisionsInRegion(divisions, selectedRegion).reduce((sum, d) => sum + d.defence, 0) / getDivisionsInRegion(divisions, selectedRegion).length)}</span>
-              </span>
-            </div>
-          </div>
-        )}
         <div className="text-stone-400">
           Adjacent: {getAdjacentRegions(adjacency, selectedRegion).length} regions
         </div>
@@ -189,7 +156,7 @@ export function RegionInfoPanel() {
             onClick={() => selectDivisionsInRegion(selectedRegion)}
             className="w-full rounded bg-blue-700 py-2 text-sm font-semibold text-white hover:bg-blue-600"
           >
-            Select Divisions ({getDivisionsInRegion(divisions, selectedRegion).length})
+            Select Divisions
           </button>
         </div>
       )}
