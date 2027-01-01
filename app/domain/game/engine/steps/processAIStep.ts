@@ -140,6 +140,7 @@ export function processAIStep(
     state: nextState,
     effectiveAICountryIds,
     theaterInputsChanged,
+    previousTheaters: theaters,
     nextTheaters,
   };
 }

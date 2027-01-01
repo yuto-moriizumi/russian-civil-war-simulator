@@ -28,10 +28,10 @@ const simulationPipeline: SimulationStep[] = [
   applyMovementsAndCombatsStep,
   regenerateHPStep,
   processAIStep,
+  reconcilePlayerArmyGroupsStep,
   syncArmyGroupsStep,
   applyArmyGroupActionsStep,
   applyMissionsStep,
-  reconcilePlayerArmyGroupsStep,
 ];
 
 /**

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { createInitialOwnership } from '../utils/mapUtils';
 import { detectTheatersForCountries, syncAIArmyGroupsToTheaters } from '../utils/aiArmyGroupTheaters';
+import { reconcilePlayerArmyGroupsToTheaters } from '../domain/game/engine/postTick';
 
 export function useMapData() {
   const setRegions = useSimulationStore(state => state.setRegions);
@@ -61,12 +62,16 @@ export function useMapData() {
             existingTheaters: state.theaters,
             relationships: state.relationships,
           });
+          const playerArmyGroups = reconcilePlayerArmyGroupsToTheaters(
+            { ...state, theaters },
+            state.theaters,
+          ).armyGroups;
 
           if (aiCountryIds.length > 0) {
             const aiSync = syncAIArmyGroupsToTheaters({
               aiCountryIds,
               theaters,
-              armyGroups: state.armyGroups,
+              armyGroups: playerArmyGroups,
               regions,
               divisions: state.divisions,
               movingUnits: state.movingUnits,
@@ -82,7 +87,7 @@ export function useMapData() {
               productionQueues: aiSync.productionQueues,
             });
           } else {
-            useSimulationStore.setState({ theaters });
+            useSimulationStore.setState({ theaters, armyGroups: playerArmyGroups });
           }
         }
 

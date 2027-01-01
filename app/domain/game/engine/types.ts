@@ -99,6 +99,7 @@ export interface SimulationContext {
   changedOwnershipCountryIds?: Set<CountryId>;
   effectiveAICountryIds?: CountryId[];
   theaterInputsChanged?: boolean;
+  previousTheaters?: Theater[];
   nextTheaters?: Theater[];
 }
 

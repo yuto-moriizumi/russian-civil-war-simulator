@@ -11,7 +11,7 @@ export function reconcilePlayerArmyGroupsStep(
 
   const reconciled = reconcilePlayerArmyGroupsToTheaters(
     { ...state, theaters: nextTheaters },
-    state.theaters,
+    context.previousTheaters ?? state.theaters,
   );
 
   const nextState: EngineSimulationState = {
