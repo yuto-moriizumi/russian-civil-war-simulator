@@ -16,16 +16,15 @@
  * Allocation target = totalGroupDivisions / numBorders.  In-transit divisions
  * going to border B2 count in "committed(B2)" AND in totalGroupDivisions, so
  * they raise the target for every border without raising B1's stationaryDivs.
- * If those transit divisions also satisfy B2's entire deficit, Phase 1 is
- * skipped (inTransitDivisionIds.size ≥ totalDeficit) and B1's stationaryDivs
- * can legitimately exceed its target → surplus → Phase 2 advances from B1.
+ * If those transit divisions satisfy B2's target, Phase 1 has no deficit to
+ * fill and Phase 2 can advance the stationary divisions from B1.
  *
  * Concrete example (Scenario 3 / 4):
  *   B1=10 present, B2=3 present, 4 transit→B2 → total=17, N=2
  *   target(B1)=9, target(B2)=8
  *   committed(B1)=10>9 (not needy), committed(B2)=3+4=7<8 (needy, deficit=1)
- *   inTransit.size=4 ≥ totalDeficit=1  →  Phase 1 SKIPPED
- *   Phase 2: B1.stationaryDivs=10 > target=9 → surplus=1 → ADVANCE ✓
+ *   Phase 1 fills the remaining deficit rather than treating unrelated transit
+ *   as covering it. A fully committed B2 leaves B1 free to advance.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -350,9 +349,9 @@ describe('attackArmyGroup – divisions already defending a border combat stay p
 describe('attackArmyGroup – Phase 2 advances surplus into defended enemy region', () => {
   const b1Divs = Array.from({ length: 10 }, (_, i) => makeDiv(`b1-${i + 1}`));
   const b2Divs = Array.from({ length: 3 }, (_, i) => makeDiv(`b2-${i + 1}`));
-  const transitDivs = Array.from({ length: 4 }, (_, i) => makeDiv(`tr-${i + 1}`));
+  const transitDivs = Array.from({ length: 6 }, (_, i) => makeDiv(`tr-${i + 1}`));
   const enemyDefender = makeDiv('e-def-1', 'ag-enemy', 'white');
-  const divisions = buildDivState({ B1: b1Divs, B2: b2Divs, ENEMY_1: [enemyDefender] });
+  const divisions = buildDivState({ B1: b1Divs, B2: b2Divs, REAR: transitDivs, ENEMY_1: [enemyDefender] });
 
   const adjacency: Adjacency = {
     B1: ['B2', 'ENEMY_1'],
@@ -374,9 +373,8 @@ describe('attackArmyGroup – Phase 2 advances surplus into defended enemy regio
     { fromCountry: 'soviet', toCountry: 'white', type: 'war' },
   ];
 
-  // 4 transit divisions already heading from REAR → B2.
-  // They inflate totalGroupDivisions (raising targets) without being present
-  // in B1's region, so B1.stationaryDivs (10) > target (9).
+  // 6 transit divisions already heading from REAR → B2, covering its target.
+  // B1 retains all 10 stationary divisions for its single-enemy advance.
   const existingMovement: Movement = {
     id: 'mv-transit-to-b2',
     fromRegion: 'REAR',

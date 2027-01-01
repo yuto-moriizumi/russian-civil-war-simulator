@@ -19,7 +19,7 @@ export const createDivisionSelectionActions = (
     const divisionIds = getDivisionsInRegion(divisions, regionId)
       .filter(d => !selectedCountry || d.owner === selectedCountry.id)
       .map(d => d.id);
-    set({ selectedDivisionIds: divisionIds, selectedUnitRegion: regionId, selectedRegion: null });
+    set({ selectedDivisionIds: divisionIds, selectedUnitRegion: regionId, selectedRegion: null, selectedMovementId: null });
   },
 
   /**

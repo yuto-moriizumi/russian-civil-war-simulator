@@ -1,5 +1,5 @@
 import { Movement, ActiveCombat, Division, Relationship } from '../../types/game';
-import { getNextStepToward, buildCanEnterPredicate, buildIsHostilePredicate } from '../../utils/pathfinding';
+import { findPath, buildCanEnterPredicate, buildIsHostilePredicate } from '../../utils/pathfinding';
 import { calculateDistance, calculateTravelTime } from '../../utils/distance';
 import { createActiveCombat } from './combat';
 import {
@@ -54,6 +54,11 @@ export function attackArmyGroup(
   const countryId = group.owner;
   const canEnter = shared?.canEnterByCountry.get(countryId) ?? buildCanEnterPredicate(countryId, regions, relationships);
   const isHostile = shared?.isHostileByCountry.get(countryId) ?? buildIsHostilePredicate(countryId, regions, relationships);
+  const canReposition = (id: string) => {
+    const region = regions[id];
+    return !!region && canEnter(id) && !isHostile(id) &&
+      !areCountriesAtWar(countryId, region.owner, relationships);
+  };
   const theater = group.theaterId ? theaters.find(t => t.id === group.theaterId) : null;
   const frontlineSet = theater ? new Set(theater.frontlineRegions) : null;
 
@@ -76,7 +81,7 @@ export function attackArmyGroup(
   // Phase 1 Step 1: Find border regions
   const allBorderRegions: string[] = [];
   for (const [regionId, region] of Object.entries(regions)) {
-    if (!region || region.owner !== countryId) continue;
+    if (!region || !canReposition(regionId) || (!frontlineSet && region.owner !== countryId)) continue;
     if (frontlineSet && !frontlineSet.has(regionId)) continue;
     const hasEnemyNeighbor = (adjacency[regionId] || []).some(neighborId => {
       const neighbor = regions[neighborId];
@@ -89,24 +94,27 @@ export function attackArmyGroup(
 
   const borderSet = new Set(allBorderRegions);
 
-  // Phase 1 Step 2: Committed counts
-  const committedAtBorder = new Map<string, number>();
-  allBorderRegions.forEach(id => {
-    const present = getDivsInRegion(id).filter(d => d.armyGroupId === groupId).length;
-    committedAtBorder.set(id, present);
-  });
-
   const inTransitDivisionIds = new Set<string>();
   movingUnits.forEach(m => {
     if (m.owner !== countryId) return;
     (m.divisionIds ?? []).forEach(id => { inTransitDivisionIds.add(id); });
   });
 
+  // Departures retain their source regionId and must not count as present.
+  const committedAtBorder = new Map<string, number>();
+  allBorderRegions.forEach(id => {
+    const present = getDivsInRegion(id).filter(d =>
+      d.armyGroupId === groupId && d.owner === countryId && !inTransitDivisionIds.has(d.id)
+    ).length;
+    committedAtBorder.set(id, present);
+  });
+
   movingUnits.forEach(m => {
     if (m.owner !== countryId) return;
-    const count = (m.divisionIds ?? []).filter(id => divisions[id]?.armyGroupId === groupId).length;
-    if (count > 0 && borderSet.has(m.toRegion)) {
-      committedAtBorder.set(m.toRegion, (committedAtBorder.get(m.toRegion) ?? 0) + count);
+    const count = (m.divisionIds ?? []).filter(id => divisions[id]?.armyGroupId === groupId && divisions[id]?.owner === countryId).length;
+    const destination = m.finalDestination ?? m.remainingPath?.[m.remainingPath.length - 1] ?? m.toRegion;
+    if (count > 0 && borderSet.has(destination)) {
+      committedAtBorder.set(destination, (committedAtBorder.get(destination) ?? 0) + count);
     }
   });
 
@@ -170,23 +178,18 @@ export function attackArmyGroup(
   const bordersDispatchedInPhase1 = new Set<string>();
 
   if (needyBorders.length > 0) {
-    const totalDeficit = needyBorders.reduce(
-      (s, id) => s + ((allocationTarget.get(id) ?? 0) - (committedAtBorder.get(id) ?? 0)), 0
-    );
-
-    if (inTransitDivisionIds.size < totalDeficit) {
       const availBySource = new Map<string, string[]>();
       availableDivisions.forEach(({ divisionId, regionId }) => {
         if (!availBySource.has(regionId)) availBySource.set(regionId, []);
         availBySource.get(regionId)!.push(divisionId);
       });
 
-      const nextStepCache = new Map<string, string | null>();
-      const cachedNextStep = (from: string, to: string): string | null => {
+      const pathCache = new Map<string, string[] | null>();
+      const cachedPath = (from: string, to: string): string[] | null => {
         const key = `${from}|${to}`;
-        if (nextStepCache.has(key)) return nextStepCache.get(key)!;
-        const result = getNextStepToward(from, to, adjacency, canEnter);
-        nextStepCache.set(key, result);
+        if (pathCache.has(key)) return pathCache.get(key)!;
+        const result = canReposition(from) ? findPath(from, to, adjacency, canReposition) : null;
+        pathCache.set(key, result);
         return result;
       };
 
@@ -198,19 +201,14 @@ export function attackArmyGroup(
           if (committed >= target) break;
           if (divIds.length === 0) continue;
 
-          const alreadyMovingFromSource = movingUnits.some(m =>
-            m.fromRegion === sourceRegionId &&
-            m.owner === countryId &&
-            m.divisionIds.some(id => divisions[id]?.armyGroupId === groupId && inTransitDivisionIds.has(id))
-          );
-          if (alreadyMovingFromSource) continue;
           if (sourceRegionId === borderRegionId) continue;
 
-          const nextStep = cachedNextStep(sourceRegionId, borderRegionId);
-          if (!nextStep) {
+          const path = cachedPath(sourceRegionId, borderRegionId);
+          if (!path?.length) {
             logger.warn(`[ATTACK] No valid path from ${sourceRegionId} to ${borderRegionId}`);
             continue;
           }
+          const nextStep = path[0];
 
           const deficit = target - committed;
           const sendCount = Math.min(deficit, divIds.length);
@@ -235,6 +233,7 @@ export function attackArmyGroup(
             departureTime: new Date(dateTime),
             arrivalTime,
             owner: countryId,
+            ...(path.length > 1 ? { remainingPath: path.slice(1), finalDestination: borderRegionId } : {}),
           });
 
           movedRegions.add(sourceRegionId);
@@ -244,7 +243,6 @@ export function attackArmyGroup(
           bordersDispatchedInPhase1.add(borderRegionId);
         }
       }
-    }
   }
 
   // Phase 2: Advance from border regions

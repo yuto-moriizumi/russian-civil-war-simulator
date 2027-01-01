@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useSimulationStore } from '../store/useSimulationStore';
+import { useGameUiStore } from '../store/useGameUiStore';
+import { DivisionSelectionPanel } from '../components/GameMap/DivisionSelectionPanel';
 import CombatPopup from '../components/CombatPopup';
 import TheaterPanel from '../components/TheaterPanel';
 import NotificationToast from '../components/NotificationToast';
@@ -26,6 +28,8 @@ export default function MainScreen() {
   const country = useSimulationStore(state => state.selectedCountry);
   const mapDataLoaded = useSimulationStore(state => state.mapDataLoaded);
   const lastSaveTime = useSimulationStore(state => state.lastSaveTime);
+  const selectedRegion = useGameUiStore(state => state.selectedRegion);
+  const selectedDivisionIds = useGameUiStore(state => state.selectedDivisionIds);
   
   // Local state for saved indicator
   const [showSavedIndicator, setShowSavedIndicator] = useState(false);
@@ -90,7 +94,12 @@ export default function MainScreen() {
       </div>
 
       {/* Top Bar */}
-      <TopBar showSavedIndicator={showSavedIndicator} />
+      <div className="relative z-30">
+        <TopBar showSavedIndicator={showSavedIndicator} />
+        {mapDataLoaded && selectedDivisionIds.length > 0 && !selectedRegion && (
+          <DivisionSelectionPanel />
+        )}
+      </div>
 
       {/* Country Sidebar */}
       <CountrySidebar />

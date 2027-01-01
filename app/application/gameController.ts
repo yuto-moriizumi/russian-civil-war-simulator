@@ -201,11 +201,14 @@ export function handleMapRegionContextMenu(targetRegionId: string) {
   const currentSelectedUnit = ui.selectedUnitRegion;
   let handled = false;
 
-  if (currentSelectedMovement) {
-    const movement = simulation.movingUnits.find(
-      item => item.id === currentSelectedMovement,
-    );
-    if (movement && targetRegionId === movement.fromRegion) {
+  const movement = simulation.movingUnits.find(
+    item => item.id === currentSelectedMovement,
+  );
+  if (currentSelectedMovement && !movement) {
+    ui.setSelectedMovementId(null);
+  }
+  if (currentSelectedMovement && movement) {
+    if (targetRegionId === movement.fromRegion) {
       simulation.cancelMovement(currentSelectedMovement);
     } else {
       simulation.redirectMovement(currentSelectedMovement, targetRegionId);
@@ -225,11 +228,12 @@ export function handleMapRegionContextMenu(targetRegionId: string) {
       : [];
 
     if (sourceDivisions.length > 0) {
-      const count =
-        ui.selectedDivisionIds.length > 0
-          ? ui.selectedDivisionIds.length
-          : sourceDivisions.length;
-      simulation.moveUnits(currentSelectedUnit, targetRegionId, count);
+      const selectedIds = ui.selectedDivisionIds.length > 0
+        ? sourceDivisions.filter(division => ui.selectedDivisionIds.includes(division.id)).map(division => division.id)
+        : undefined;
+      if (selectedIds && selectedIds.length === 0) return;
+      const count = selectedIds ? selectedIds.length : sourceDivisions.length;
+      simulation.moveUnits(currentSelectedUnit, targetRegionId, count, selectedIds);
       ui.clearSelectedDivisions();
       handled = true;
     }

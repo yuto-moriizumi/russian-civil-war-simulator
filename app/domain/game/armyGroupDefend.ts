@@ -1,5 +1,5 @@
 import { Movement, Division } from '../../types/game';
-import { getNextStepToward, buildIsHostilePredicate } from '../../utils/pathfinding';
+import { findPath, buildCanEnterPredicate, buildIsHostilePredicate } from '../../utils/pathfinding';
 import { calculateDistance, calculateTravelTime } from '../../utils/distance';
 import { getCommittedDivisionIds } from './combatParticipation';
 import { EngineSimulationState, SimulationLogger, noOpLogger } from './engine/types';
@@ -22,6 +22,13 @@ export function defendArmyGroup(
 
   const countryId = group.owner;
   const isHostile = shared?.isHostileByCountry.get(countryId) ?? buildIsHostilePredicate(countryId, regions, relationships);
+  const canEnter = shared?.canEnterByCountry.get(countryId) ?? buildCanEnterPredicate(countryId, regions, relationships);
+  const canReposition = (id: string): boolean => {
+    const region = regions[id];
+    return !!region && canEnter(id) && !isHostile(id) && !relationships.some(r =>
+      r.type === 'war' && ((r.fromCountry === countryId && r.toCountry === region.owner) ||
+        (r.toCountry === countryId && r.fromCountry === region.owner)));
+  };
   const theater = group.theaterId ? theaters.find(t => t.id === group.theaterId) : null;
   const frontlineSet = theater ? new Set(theater.frontlineRegions) : null;
 
@@ -43,7 +50,7 @@ export function defendArmyGroup(
   // Step 1: Find border regions
   const allBorderRegions: string[] = [];
   for (const [regionId, region] of Object.entries(regions)) {
-    if (!region || region.owner !== countryId) continue;
+    if (!region || !canReposition(regionId) || (!frontlineSet && region.owner !== countryId)) continue;
     if (frontlineSet && !frontlineSet.has(regionId)) continue;
     const hasEnemyNeighbor = (adjacency[regionId] || []).some(neighborId => {
       const neighbor = regions[neighborId];
@@ -56,58 +63,80 @@ export function defendArmyGroup(
 
   const borderSet = new Set(allBorderRegions);
 
-  // Step 2: Committed counts
-  const committedAtBorder = new Map<string, number>();
-  allBorderRegions.forEach(id => {
-    const present = getDivsInRegion(id).filter(d => d.armyGroupId === groupId).length;
-    committedAtBorder.set(id, present);
-  });
-
   const inTransitDivisionIds = new Set<string>();
   movingUnits.forEach(m => {
     if (m.owner !== countryId) return;
     (m.divisionIds ?? []).forEach(id => { inTransitDivisionIds.add(id); });
   });
 
+  // Departing divisions retain their source regionId, but are no longer present there.
+  const committedAtBorder = new Map<string, number>();
+  allBorderRegions.forEach(id => {
+    const present = getDivsInRegion(id).filter(d =>
+      d.armyGroupId === groupId && d.owner === countryId && !inTransitDivisionIds.has(d.id)
+    ).length;
+    committedAtBorder.set(id, present);
+  });
+
   movingUnits.forEach(m => {
     if (m.owner !== countryId) return;
     const count = (m.divisionIds ?? []).filter(id => divisions[id]?.armyGroupId === groupId).length;
-    if (count > 0 && borderSet.has(m.toRegion)) {
-      committedAtBorder.set(m.toRegion, (committedAtBorder.get(m.toRegion) ?? 0) + count);
+    const destination = m.finalDestination ?? m.remainingPath?.[m.remainingPath.length - 1] ?? m.toRegion;
+    if (count > 0 && borderSet.has(destination)) {
+      committedAtBorder.set(destination, (committedAtBorder.get(destination) ?? 0) + count);
     }
   });
 
-  // Step 3: Allocation targets
-  let totalGroupDivisions = 0;
-  Object.values(regions).forEach(region => {
-    if (!region) return;
-    totalGroupDivisions += getDivsInRegion(region.id).filter(
-      d => d.armyGroupId === groupId && d.owner === countryId && !inTransitDivisionIds.has(d.id)
-    ).length;
-  });
-  movingUnits.forEach(m => {
-    if (m.owner !== countryId) return;
-    const divIds = m.divisionIds ?? [];
-    totalGroupDivisions += divIds.filter(id => divisions[id]?.armyGroupId === groupId).length;
-  });
-
-  const targetPerBorder = Math.floor(totalGroupDivisions / allBorderRegions.length);
-  const remainder = totalGroupDivisions % allBorderRegions.length;
+  // Allocate within friendly connected components so an inaccessible front cannot
+  // consume the target slots of divisions that can never reach it.
+  const componentByRegion = new Map<string, string>();
+  for (const [id, region] of Object.entries(regions)) {
+    if (!region || !canReposition(id) || componentByRegion.has(id)) continue;
+    const queue = [id];
+    componentByRegion.set(id, id);
+    for (let i = 0; i < queue.length; i++) {
+      for (const neighbor of adjacency[queue[i]] ?? []) {
+        if (canReposition(neighbor) && !componentByRegion.has(neighbor)) {
+          componentByRegion.set(neighbor, id);
+          queue.push(neighbor);
+        }
+      }
+    }
+  }
+  const totals = new Map<string, number>();
+  for (const d of Object.values(divisions)) {
+    if (d.armyGroupId !== groupId || d.owner !== countryId || inTransitDivisionIds.has(d.id)) continue;
+    const component = componentByRegion.get(d.regionId);
+    if (component) totals.set(component, (totals.get(component) ?? 0) + 1);
+  }
+  for (const m of movingUnits) {
+    if (m.owner !== countryId) continue;
+    const component = componentByRegion.get(m.toRegion);
+    if (!component) continue;
+    for (const id of m.divisionIds ?? []) {
+      if (divisions[id]?.armyGroupId === groupId && divisions[id]?.owner === countryId)
+        totals.set(component, (totals.get(component) ?? 0) + 1);
+    }
+  }
   const allocationTarget = new Map<string, number>();
-  allBorderRegions.forEach((id, i) => {
-    allocationTarget.set(id, targetPerBorder + (i < remainder ? 1 : 0));
-  });
+  const bordersByComponent = new Map<string, string[]>();
+  for (const id of allBorderRegions) {
+    const component = componentByRegion.get(id)!;
+    const borders = bordersByComponent.get(component) ?? [];
+    borders.push(id);
+    bordersByComponent.set(component, borders);
+  }
+  for (const [component, borders] of bordersByComponent) {
+    const total = totals.get(component) ?? 0;
+    borders.forEach((id, i) => allocationTarget.set(id,
+      Math.floor(total / borders.length) + (i < total % borders.length ? 1 : 0)));
+  }
 
   // Step 4: Needy borders
   const needyBorders = allBorderRegions.filter(id =>
     (committedAtBorder.get(id) ?? 0) < (allocationTarget.get(id) ?? 0)
   );
   if (needyBorders.length === 0) return null;
-
-  const totalDeficit = needyBorders.reduce(
-    (s, id) => s + ((allocationTarget.get(id) ?? 0) - (committedAtBorder.get(id) ?? 0)), 0
-  );
-  if (inTransitDivisionIds.size >= totalDeficit) return null;
 
   // Step 5: Available divisions
   const availableDivisions: { divisionId: string; regionId: string }[] = [];
@@ -125,7 +154,7 @@ export function defendArmyGroup(
       const target = allocationTarget.get(regionId) ?? 0;
       const committed = committedAtBorder.get(regionId) ?? 0;
       const excess = Math.max(0, committed - target);
-      groupDivs.slice(groupDivs.length - excess).forEach(d =>
+      groupDivs.slice(Math.max(0, groupDivs.length - excess)).forEach(d =>
         availableDivisions.push({ divisionId: d.id, regionId })
       );
     } else {
@@ -148,15 +177,12 @@ export function defendArmyGroup(
     availBySource.get(regionId)!.push(divisionId);
   });
 
-  const canEnterFriendlyOnly = (regionId: string): boolean =>
-    regions[regionId]?.owner === countryId;
-
-  const nextStepCache = new Map<string, string | null>();
-  const cachedNextStep = (from: string, to: string): string | null => {
+  const pathCache = new Map<string, string[] | null>();
+  const cachedPath = (from: string, to: string): string[] | null => {
     const key = `${from}|${to}`;
-    if (nextStepCache.has(key)) return nextStepCache.get(key)!;
-    const result = getNextStepToward(from, to, adjacency, canEnterFriendlyOnly);
-    nextStepCache.set(key, result);
+    if (pathCache.has(key)) return pathCache.get(key)!;
+    const result = canReposition(from) ? findPath(from, to, adjacency, canReposition) : null;
+    pathCache.set(key, result);
     return result;
   };
 
@@ -168,20 +194,15 @@ export function defendArmyGroup(
       if (committed >= target) break;
       if (divIds.length === 0) continue;
 
-      const alreadyMovingFromSource = movingUnits.some(m =>
-        m.fromRegion === sourceRegionId &&
-        m.owner === countryId &&
-        m.divisionIds.some(id => divisions[id]?.armyGroupId === groupId && inTransitDivisionIds.has(id))
-      );
-      if (alreadyMovingFromSource) continue;
       if (sourceRegionId === borderRegionId) continue;
 
-      const nextStep = cachedNextStep(sourceRegionId, borderRegionId);
-      if (!nextStep) {
+      const path = cachedPath(sourceRegionId, borderRegionId);
+      if (!path?.length) {
         logger.warn(`[DEFEND] No valid path from ${sourceRegionId} to ${borderRegionId}`);
         continue;
       }
-      if (regions[nextStep]?.owner !== countryId) continue;
+      const nextStep = path[0];
+      if (!canReposition(nextStep)) continue;
 
       const deficit = target - committed;
       const sendCount = Math.min(deficit, divIds.length);
@@ -206,6 +227,7 @@ export function defendArmyGroup(
         departureTime: new Date(dateTime),
         arrivalTime,
         owner: countryId,
+        ...(path.length > 1 ? { remainingPath: path.slice(1), finalDestination: borderRegionId } : {}),
       });
 
       movedRegions.add(sourceRegionId);

@@ -20,6 +20,7 @@ import {
   calculateUnitMarkers,
   calculateMovingUnitMarkers,
   calculateCombatMarkers,
+  calculateMovementPaths,
 } from './mapCalculations';
 
 const MAP_STYLE = createMapStyle();
@@ -36,17 +37,6 @@ const FALLBACK_FILL_COLOR_EXPRESSION = [
   '#555',
   '#000',
 ];
-
-interface MovementPathFeature {
-  type: 'Feature';
-  geometry: {
-    type: 'LineString';
-    coordinates: [number, number][];
-  };
-  properties: {
-    movementId: string;
-  };
-}
 
 export function useGameMapViewModel() {
   const simulation = useSimulationStore(
@@ -212,44 +202,10 @@ export function useGameMapViewModel() {
   );
 
   const movementPathGeoJSON = useMemo(() => {
-    const features: MovementPathFeature[] = [];
-
-    const movementsToShow =
-      selectedMovementId
-        ? simulation.movingUnits.filter(
-            movement => movement.id === selectedMovementId,
-          )
-        : selectedUnitRegion
-          ? simulation.movingUnits.filter(
-              movement => movement.fromRegion === selectedUnitRegion,
-            )
-          : [];
-
-    for (const movement of movementsToShow) {
-      const fullPath = [
-        movement.fromRegion,
-        movement.toRegion,
-        ...(movement.remainingPath ?? []),
-      ];
-      const coordinates: [number, number][] = [];
-      for (const regionId of fullPath) {
-        const centroid = simulation.regionCentroids[regionId];
-        if (centroid) {
-          coordinates.push([centroid[0], centroid[1]]);
-        }
-      }
-
-      if (coordinates.length >= 2) {
-        features.push({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates },
-          properties: { movementId: movement.id },
-        });
-      }
-    }
-
-    return { type: 'FeatureCollection' as const, features };
+    return calculateMovementPaths(simulation.movingUnits, simulation.regionCentroids,
+      selectedDivisionIds, selectedMovementId, selectedUnitRegion);
   }, [
+    selectedDivisionIds,
     selectedMovementId,
     selectedUnitRegion,
     simulation.movingUnits,

@@ -1,13 +1,29 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSimulationStore } from '../store/useSimulationStore';
+import { getVisiblePanelMissions, missionPanelVisibility } from './missionPanelVisibility';
+
+// Keep observing resets and claims while the mission tree is open.
+// This subscription is shared for the lifetime of the client-side module.
+let trackingStarted = false;
+function startMissionTracking() {
+  if (trackingStarted) return;
+  trackingStarted = true;
+  missionPanelVisibility.update(useSimulationStore.getState().missions, Date.now());
+  useSimulationStore.subscribe((state, previous) => {
+    if (state.missions !== previous.missions) {
+      missionPanelVisibility.update(state.missions, Date.now());
+    }
+  });
+}
 
 export default function MissionPanel() {
   const allMissions = useSimulationStore(state => state.missions);
   const selectedCountry = useSimulationStore(state => state.selectedCountry);
   const openMissions = useSimulationStore(state => state.openMissions);
   const claimMission = useSimulationStore(state => state.claimMission);
+  const [now, setNow] = useState(() => Date.now());
   const missions = useMemo(
     () => selectedCountry
       ? allMissions.filter(mission => mission.country === selectedCountry.id)
@@ -16,6 +32,29 @@ export default function MissionPanel() {
   );
   
   const completedMissions = missions.filter(m => m.completed && !m.claimed);
+
+  useEffect(() => {
+    startMissionTracking();
+    const current = Date.now();
+    missionPanelVisibility.update(allMissions, current);
+    let timer: number | undefined;
+    const schedule = () => {
+      const delay = missionPanelVisibility.nextDelay(Date.now());
+      if (delay !== undefined) {
+        timer = window.setTimeout(() => {
+          setNow(Date.now());
+          schedule();
+        }, delay);
+      }
+    };
+    // Refresh the render clock asynchronously, including when a deadline passed
+    // between a store update and this effect.
+    timer = window.setTimeout(() => {
+      setNow(Date.now());
+      schedule();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [allMissions]);
 
   return (
     <div className="absolute right-4 top-24 z-10 w-72 rounded-lg border border-stone-600 bg-stone-900/90 p-4">
@@ -30,7 +69,7 @@ export default function MissionPanel() {
       </div>
 
       <div className="max-h-64 space-y-2 overflow-y-auto">
-        {missions.slice(0, 4).map((mission) => (
+        {getVisiblePanelMissions(missions, missionPanelVisibility, now).map((mission) => (
           <div
             key={mission.id}
             className={`rounded border p-3 transition-colors ${

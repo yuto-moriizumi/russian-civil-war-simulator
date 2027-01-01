@@ -6,6 +6,14 @@ import { COUNTRY_COLORS, getAdjacentRegions } from '../../utils/mapUtils';
 import { Division } from '../../types/game';
 import { getDivisionsInRegion } from '../../domain/game/divisionState';
 
+/** Keep the first half of the displayed selection, rounding up. */
+export function selectHalfOfDisplayedDivisions(
+  displayedIds: string[],
+  toggleDivision: (id: string) => void,
+) {
+  displayedIds.slice(Math.ceil(displayedIds.length / 2)).forEach(toggleDivision);
+}
+
 /**
  * DivisionSelectionPanel
  *
@@ -76,16 +84,8 @@ export function DivisionSelectionPanel() {
 
   const isPlayerOwned = sourceRegion?.owner === playerCountry;
 
-  const totalHp = allDivisions.reduce((s, d) => s + d.hp, 0);
-  const totalMaxHp = allDivisions.reduce((s, d) => s + d.maxHp, 0);
-  const totalAttack = allDivisions.reduce((s, d) => s + d.attack, 0);
-  const avgDefence =
-    allDivisions.length > 0
-      ? Math.round(allDivisions.reduce((s, d) => s + d.defence, 0) / allDivisions.length)
-      : 0;
-
   return (
-    <div className="absolute left-4 bottom-16 z-30 rounded-lg border-2 border-cyan-400 bg-stone-900/95 p-4 min-w-[280px]">
+    <div className="absolute left-4 top-full z-30 mt-4 max-h-[70dvh] w-max max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border-2 border-cyan-400 bg-stone-900/95 p-4 sm:min-w-[280px]">
       {/* Header */}
       <div className="mb-1 text-lg font-bold text-cyan-400">
         Division Selection
@@ -154,19 +154,6 @@ export function DivisionSelectionPanel() {
           ))
         )}
 
-        {/* Totals row */}
-        {allDivisions.length > 1 && (
-          <div className="border-t border-stone-700 pt-1 mt-1 flex justify-between text-xs font-semibold">
-            <span className="text-stone-300">Total:</span>
-            <span className="flex items-center gap-2">
-              <span className="text-red-400">
-                ❤ {totalHp}/{totalMaxHp}
-              </span>
-              <span className="text-orange-400">⚔ {totalAttack}</span>
-              <span className="text-blue-400">🛡 {avgDefence}</span>
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Movement instructions */}
@@ -192,7 +179,15 @@ export function DivisionSelectionPanel() {
         </div>
       )}
 
-      {/* Deselect button */}
+      {allDivisions.length > 1 && (
+        <button
+          onClick={() => selectHalfOfDisplayedDivisions(allDivisions.map(div => div.id), toggleDivisionInSelection)}
+          className="mt-3 w-full rounded bg-cyan-800 py-1 text-xs text-cyan-100 hover:bg-cyan-700"
+        >
+          Select Half
+        </button>
+      )}
+
       <button
         onClick={clearSelectedDivisions}
         className="mt-3 w-full rounded bg-stone-700 py-1 text-xs text-stone-300 hover:bg-stone-600"

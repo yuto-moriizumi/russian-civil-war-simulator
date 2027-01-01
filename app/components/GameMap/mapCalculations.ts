@@ -1,6 +1,37 @@
 import type { RegionState, Movement, ActiveCombat, CountryId, Region, DivisionState } from '../../types/game';
 import { getDivisionsInRegion } from '../../domain/game/divisionState';
 
+/** Paths follow the selected divisions, even when a previous movement has ended. */
+export function calculateMovementPaths(
+  movingUnits: Movement[],
+  regionCentroids: Record<string, [number, number]>,
+  selectedDivisionIds: string[],
+  selectedMovementId: string | null,
+  selectedUnitRegion: string | null,
+) {
+  const selected = new Set(selectedDivisionIds);
+  const movements = selected.size
+    ? movingUnits.filter(m => m.divisionIds.some(id => selected.has(id)))
+    : selectedMovementId && movingUnits.some(m => m.id === selectedMovementId)
+      ? movingUnits.filter(m => m.id === selectedMovementId)
+      : selectedUnitRegion
+        ? movingUnits.filter(m => m.fromRegion === selectedUnitRegion)
+        : [];
+
+  return {
+    type: 'FeatureCollection' as const,
+    features: movements.flatMap(movement => {
+      const coordinates = [movement.fromRegion, movement.toRegion, ...(movement.remainingPath ?? [])]
+        .flatMap(regionId => regionCentroids[regionId] ? [regionCentroids[regionId]] : []);
+      return coordinates.length < 2 ? [] : [{
+        type: 'Feature' as const,
+        geometry: { type: 'LineString' as const, coordinates },
+        properties: { movementId: movement.id },
+      }];
+    }),
+  };
+}
+
 export interface UnitMarkerData {
   regionId: string;
   region: Region;

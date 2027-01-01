@@ -4,7 +4,7 @@ import Map, { Source, Layer, NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { UnitMarker, MovingUnitMarker, CombatMarker } from './GameMap/MapMarkers';
-import { RegionTooltip, RegionInfoPanel, MovingUnitInfoPanel, DivisionSelectionPanel } from './GameMap/RegionPanels';
+import { RegionTooltip, RegionInfoPanel, MovingUnitInfoPanel } from './GameMap/RegionPanels';
 import { useGameMapViewModel } from './GameMap/useGameMapViewModel';
 
 export default function GameMap() {
@@ -131,10 +131,6 @@ export default function GameMap() {
 
       {selectedRegion && regions[selectedRegion] && playerCountry && (
         <RegionInfoPanel />
-      )}
-
-      {selectedDivisionIds.length > 0 && !selectedRegion && (
-        <DivisionSelectionPanel />
       )}
 
       {selectedMovementId && !selectedRegion && selectedDivisionIds.length === 0 && (
